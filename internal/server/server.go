@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/brennanMKE/Visitors/internal/auth"
@@ -27,7 +28,10 @@ const appCSP = "default-src 'self'; frame-src 'self'; frame-ancestors 'none'; ob
 // which uses new Function, and without it the report never leaves its loading
 // screen ("No authentication provided."). The sandbox and default-src 'none'
 // still contain it.
-const reportCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'"
+//
+// allow-downloads lets the report's "Export as JSON" save a data: URL; a
+// download can't read this site or reach the network either.
+const reportCSP = "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'"
 
 // Server wires the routes.
 type Server struct {
@@ -96,13 +100,15 @@ func (s *Server) sites(w http.ResponseWriter, _ *http.Request) {
 	auth.WriteJSON(w, http.StatusOK, map[string]any{"sites": list})
 }
 
+// report serves <report>.html as a sandboxed page, or <report>.json, GoAccess's
+// data export, as a download. The export is served from here because the
+// report's own "Export as JSON" navigates its frame to a data: URL, which the
+// app's frame-src (rightly) refuses.
 func (s *Server) report(w http.ResponseWriter, r *http.Request) {
-	name, ok := strings.CutSuffix(r.PathValue("file"), ".html")
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	f, info, err := s.Reports.Open(r.PathValue("site"), name)
+	site, file := r.PathValue("site"), r.PathValue("file")
+	ext := path.Ext(file)
+	name := strings.TrimSuffix(file, ext)
+	f, info, err := s.Reports.Open(site, name, ext)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -111,8 +117,14 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 
 	h := w.Header()
 	h.Set("Content-Security-Policy", reportCSP)
-	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "private, no-cache")
+	if ext == reports.JSON {
+		h.Set("Content-Type", "application/json")
+		// site and name are validated hostname / report shapes: no quotes to escape.
+		h.Set("Content-Disposition", `attachment; filename="`+site+"-"+name+`.json"`)
+	} else {
+		h.Set("Content-Type", "text/html; charset=utf-8")
+	}
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 

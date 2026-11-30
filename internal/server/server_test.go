@@ -56,6 +56,9 @@ func newServer(t *testing.T, owner string) (http.Handler, string) {
 	if err := os.WriteFile(filepath.Join(site, "latest.html"), []byte("<p>report</p>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(site, "latest.json"), []byte(`{"general":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{
 		Guard:    stubGuard{},
 		OwnerSub: owner,
@@ -131,7 +134,7 @@ func TestReportIsSandboxed(t *testing.T) {
 	h, _ := newServer(t, "owner")
 	w := get(h, "/reports/logs.sstools.co/latest.html", "owner")
 	csp := w.Header().Get("Content-Security-Policy")
-	if !strings.HasPrefix(csp, "sandbox allow-scripts;") || strings.Contains(csp, "allow-same-origin") {
+	if !strings.HasPrefix(csp, "sandbox allow-scripts allow-downloads;") || strings.Contains(csp, "allow-same-origin") {
 		t.Fatalf("report CSP = %q", csp)
 	}
 	// GoAccess's templates (Hogan) need eval; nothing may be fetched.
@@ -151,5 +154,25 @@ func TestSPAFallback(t *testing.T) {
 	}
 	if w.Header().Get("Content-Security-Policy") != appCSP {
 		t.Fatal("SPA missing its CSP")
+	}
+}
+
+func TestReportJSONIsADownload(t *testing.T) {
+	h, _ := newServer(t, "owner")
+	w := get(h, "/reports/logs.sstools.co/latest.json", "owner")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("code=%d type=%q", w.Code, w.Header().Get("Content-Type"))
+	}
+	if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="logs.sstools.co-latest.json"` {
+		t.Fatalf("Content-Disposition = %q", got)
+	}
+	// Owner-only, like the page; other extensions are not served.
+	if w := get(h, "/reports/logs.sstools.co/latest.json", "someone"); w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
+		t.Fatalf("non-owner code = %d", w.Code)
+	}
+	for _, p := range []string{"/reports/logs.sstools.co/latest", "/reports/logs.sstools.co/latest.csv", "/reports/logs.sstools.co/latest.json.html"} {
+		if w := get(h, p, "owner"); w.Code != http.StatusNotFound {
+			t.Errorf("%s: code = %d", p, w.Code)
+		}
 	}
 }

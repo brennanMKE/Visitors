@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { fetchMe, fetchSites, reportURL, signIn, SignedOut, type Me, type Site } from './lib/api';
   import { hashFor, parseHash, reportLabel, type Route } from './lib/route';
+  import SitePicker from './lib/SitePicker.svelte';
+  import { loadPins, savePins } from './lib/sites';
 
   let me = $state<Me | null>(null);
   let sites = $state<Site[]>([]);
@@ -9,8 +11,13 @@
   let error = $state('');
   let loading = $state(true);
   let copied = $state(false);
+  let pins = $state<Set<string>>(loadPins());
 
-  const site = $derived(sites.find((s) => s.name === route.site) ?? sites[0]);
+  // No site in the URL: the first pinned one, else the first alphabetically.
+  const fallback = $derived(
+    sites.filter((s) => pins.has(s.name)).sort((a, b) => a.name.localeCompare(b.name))[0] ?? sites[0],
+  );
+  const site = $derived(sites.find((s) => s.name === route.site) ?? fallback);
   const report = $derived(site?.reports.find((r) => r.name === route.report) ?? site?.reports[0]);
 
   async function load() {
@@ -41,6 +48,13 @@
     setTimeout(() => (copied = false), 1500);
   }
 
+  function togglePin(name: string) {
+    const next = new Set(pins);
+    if (!next.delete(name)) next.add(name);
+    pins = next;
+    savePins(next);
+  }
+
   const fmtDate = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 </script>
@@ -48,9 +62,34 @@
 <div class="shell">
   <header>
     <h1>Visitors</h1>
+    {#if site && report}
+      <div class="pickers">
+        <SitePicker
+          {sites}
+          current={site.name}
+          {pins}
+          onselect={(name) => (location.hash = hashFor(name))}
+          ontogglepin={togglePin}
+        />
+        <select
+          aria-label="Report"
+          value={report.name}
+          onchange={(e) => (location.hash = hashFor(site.name, e.currentTarget.value))}
+        >
+          {#each site.reports as r (r.name)}
+            <option value={r.name}>{reportLabel(r.name)}</option>
+          {/each}
+        </select>
+        <span class="muted meta">Updated {fmtDate(report.modified)}</span>
+        <a class="muted meta" href={reportURL(site.name, report.name)} target="_blank" rel="noopener">Open full page</a>
+        {#if report.json}
+          <a class="muted meta" href={reportURL(site.name, report.name, 'json')} download>Download JSON</a>
+        {/if}
+      </div>
+    {/if}
     {#if me}
       <div class="who">
-        <span>{me.name || me.email || 'Signed in'}</span>
+        <span class="meta">{me.name || me.email || 'Signed in'}</span>
         <form method="post" action="/auth/logout">
           <button type="submit" class="link">Sign out</button>
         </form>
@@ -86,44 +125,14 @@
       <p>Reports appear here after the weekly GoAccess run writes them to the reports folder.</p>
     </div>
   {:else}
-    <div class="body">
-      <nav aria-label="Sites">
-        <ul>
-          {#each sites as s (s.name)}
-            <li>
-              <a href={hashFor(s.name)} aria-current={s.name === site?.name ? 'page' : undefined}>{s.name}</a>
-            </li>
-          {/each}
-        </ul>
-      </nav>
-
-      <main>
-        {#if site && report}
-          <div class="bar">
-            <h2>{site.name}</h2>
-            <label>
-              <span class="muted">Report</span>
-              <select
-                value={report.name}
-                onchange={(e) => (location.hash = hashFor(site.name, e.currentTarget.value))}
-              >
-                {#each site.reports as r (r.name)}
-                  <option value={r.name}>{reportLabel(r.name)}</option>
-                {/each}
-              </select>
-            </label>
-            <span class="muted">Updated {fmtDate(report.modified)}</span>
-            <a class="muted" href={reportURL(site.name, report.name)} target="_blank" rel="noopener">Open full page</a>
-          </div>
-          <!-- sandbox matches the server's CSP: scripts run, but in an opaque origin. -->
-          <iframe
-            title="{site.name} — {reportLabel(report.name)}"
-            src={reportURL(site.name, report.name)}
-            sandbox="allow-scripts"
-          ></iframe>
-        {/if}
-      </main>
-    </div>
+    {#if site && report}
+      <!-- sandbox matches the server's CSP: scripts run in an opaque origin; downloads allowed for Export as JSON. -->
+      <iframe
+        title="{site.name} — {reportLabel(report.name)}"
+        src={reportURL(site.name, report.name)}
+        sandbox="allow-scripts allow-downloads"
+      ></iframe>
+    {/if}
   {/if}
 </div>
 
@@ -137,7 +146,7 @@
   header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 0.6rem 1.25rem;
     padding: 0.6rem 1.25rem;
     border-bottom: 1px solid var(--line);
     background: var(--panel);
@@ -150,6 +159,7 @@
   }
 
   .who {
+    margin-left: auto;
     display: flex;
     gap: 0.9rem;
     align-items: center;
@@ -166,74 +176,6 @@
     padding: 0;
     color: var(--accent);
     cursor: pointer;
-  }
-
-  .body {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-  }
-
-  nav {
-    width: 15rem;
-    flex: none;
-    overflow-y: auto;
-    border-right: 1px solid var(--line);
-    padding: 0.75rem 0.5rem;
-  }
-
-  nav ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  nav a {
-    display: block;
-    padding: 0.35rem 0.65rem;
-    border-radius: 6px;
-    color: var(--text);
-    text-decoration: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  nav a:hover {
-    background: var(--line);
-  }
-
-  nav a[aria-current='page'] {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
-  }
-
-  main {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1.25rem;
-    padding: 0.6rem 1.25rem;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .bar h2 {
-    font-size: 1rem;
-    margin: 0 auto 0 0;
-  }
-
-  .bar label {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
   }
 
   iframe {
@@ -280,16 +222,36 @@
     word-break: break-all;
   }
 
+  .pickers {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    min-width: 0;
+  }
+
+  select {
+    font: inherit;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+  }
+
   @media (max-width: 720px) {
-    .body {
-      flex-direction: column;
+    header {
+      flex-wrap: wrap;
     }
 
-    nav {
-      width: auto;
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
-      max-height: 9rem;
+    .pickers {
+      order: 3;
+      flex-basis: 100%;
+    }
+
+    .meta {
+      display: none;
     }
   }
 </style>

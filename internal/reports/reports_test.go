@@ -22,7 +22,8 @@ func TestListSortsAndFilters(t *testing.T) {
 	write(t, filepath.Join(dir, "b.sstools.co", "latest.html"))
 	write(t, filepath.Join(dir, "b.sstools.co", "2026-W48.html"))
 	write(t, filepath.Join(dir, "b.sstools.co", "notes.html"))    // not a report name
-	write(t, filepath.Join(dir, "b.sstools.co", "2026-W49.json")) // not html
+	write(t, filepath.Join(dir, "b.sstools.co", "2026-W49.json")) // JSON without a page: not listed
+	write(t, filepath.Join(dir, "b.sstools.co", "2026-W48.json"))
 	write(t, filepath.Join(dir, "a.sstools.co", "latest.html"))
 	write(t, filepath.Join(dir, "Not_A_Host", "latest.html"))
 	if err := os.MkdirAll(filepath.Join(dir, "empty.sstools.co"), 0o755); err != nil {
@@ -49,6 +50,9 @@ func TestListSortsAndFilters(t *testing.T) {
 			t.Fatalf("reports = %v, want %v", got, want)
 		}
 	}
+	if r := sites[1].Reports; r[0].JSON || !r[1].JSON || r[2].JSON {
+		t.Fatalf("JSON flags = %+v", r)
+	}
 }
 
 func TestListMissingDir(t *testing.T) {
@@ -69,7 +73,7 @@ func TestOpenRejectsEscapes(t *testing.T) {
 	}
 
 	s := New(dir)
-	if f, _, err := s.Open("a.sstools.co", "latest"); err != nil {
+	if f, _, err := s.Open("a.sstools.co", "latest", HTML); err != nil {
 		t.Fatalf("valid open: %v", err)
 	} else {
 		f.Close()
@@ -82,9 +86,15 @@ func TestOpenRejectsEscapes(t *testing.T) {
 		{"a.sstools.co", "2026-W99x"},
 		{"a.sstools.co", "2026-W01"}, // well-formed but absent
 	} {
-		if f, _, err := s.Open(c[0], c[1]); err == nil {
+		if f, _, err := s.Open(c[0], c[1], HTML); err == nil {
 			f.Close()
 			t.Errorf("Open(%q, %q) succeeded", c[0], c[1])
+		}
+	}
+	for _, format := range []string{JSON, ".htm", "", "/../latest.html"} {
+		if f, _, err := s.Open("a.sstools.co", "latest", format); err == nil {
+			f.Close()
+			t.Errorf("Open format %q succeeded", format)
 		}
 	}
 }

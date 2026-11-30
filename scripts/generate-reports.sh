@@ -9,8 +9,9 @@
 # STATE_DIR    GoAccess's persistent databases, one per site, for latest.html
 #
 # For each site it writes:
-#   <YYYY-Www>.html  that ISO week only (default: the week that just ended)
-#   latest.html      all history: the week is added to the site's GoAccess
+#   <YYYY-Www>.html  that ISO week only (default: the week that just ended),
+#                    with <YYYY-Www>.json beside it, GoAccess's data export
+#   latest.html      all history, with latest.json: the week is added to the GoAccess
 #                    database, which outlives logrotate's 14-day window
 #
 # A week is fed to the database once; re-running the same week rebuilds its
@@ -89,7 +90,8 @@ for site_dir in "$LOG_DIR"/*/; do
   mkdir -p "$out" "$db"
 
   if [[ $lines -gt 0 ]]; then
-    "${GOACCESS[@]}" --html-report-title="$site · $WEEK" -o "$tmp/week.html" "$tmp/week.log"
+    "${GOACCESS[@]}" --html-report-title="$site · $WEEK" -o "$tmp/week.html" -o "$tmp/week.json" "$tmp/week.log"
+    mv -f "$tmp/week.json" "$out/$WEEK.json"
     mv -f "$tmp/week.html" "$out/$WEEK.html"
   fi
 
@@ -103,7 +105,8 @@ for site_dir in "$LOG_DIR"/*/; do
   fi
   if [[ $feed != "$tmp/empty.log" || -n $(ls -A "$db" | grep -v '^fed-weeks$' || true) ]]; then
     "${GOACCESS[@]}" --persist --restore --db-path="$db" \
-      --html-report-title="$site · all time" -o "$tmp/latest.html" "$feed"
+      --html-report-title="$site · all time" -o "$tmp/latest.html" -o "$tmp/latest.json" "$feed"
+    mv -f "$tmp/latest.json" "$out/latest.json"
     mv -f "$tmp/latest.html" "$out/latest.html"
     [[ $feed == "$tmp/week.log" ]] && echo "$WEEK" >> "$stamp"
   fi

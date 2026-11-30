@@ -42,6 +42,8 @@ type Report struct {
 	Name     string    `json:"name"`
 	Modified time.Time `json:"modified"`
 	Size     int64     `json:"size"`
+	// JSON is whether GoAccess also wrote <report>.json, its data export.
+	JSON bool `json:"json"`
 }
 
 // Site is one folder and its reports: latest first, then newest week first.
@@ -99,6 +101,12 @@ func listSite(root *os.Root, site string) ([]Report, error) {
 		return nil, err
 	}
 	var reps []Report
+	hasJSON := map[string]bool{}
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && e.Type().IsRegular() {
+			hasJSON[name] = true
+		}
+	}
 	for _, e := range entries {
 		name, ok := strings.CutSuffix(e.Name(), ".html")
 		if !ok || !ValidReport(name) || !e.Type().IsRegular() {
@@ -110,6 +118,9 @@ func listSite(root *os.Root, site string) ([]Report, error) {
 		}
 		reps = append(reps, Report{Name: name, Modified: info.ModTime().UTC(), Size: info.Size()})
 	}
+	for i := range reps {
+		reps[i].JSON = hasJSON[reps[i].Name]
+	}
 	sort.Slice(reps, func(i, j int) bool {
 		a, b := reps[i].Name, reps[j].Name
 		if a == LatestName || b == LatestName {
@@ -120,9 +131,15 @@ func listSite(root *os.Root, site string) ([]Report, error) {
 	return reps, nil
 }
 
-// Open returns the named report. The caller closes it.
-func (s *Store) Open(site, report string) (*os.File, fs.FileInfo, error) {
-	if !ValidSite(site) || !ValidReport(report) {
+// Formats a report can be opened in: the HTML page, or GoAccess's JSON export.
+const (
+	HTML = ".html"
+	JSON = ".json"
+)
+
+// Open returns the named report in format (HTML or JSON). The caller closes it.
+func (s *Store) Open(site, report, format string) (*os.File, fs.FileInfo, error) {
+	if !ValidSite(site) || !ValidReport(report) || (format != HTML && format != JSON) {
 		return nil, nil, ErrNotFound
 	}
 	root, err := s.root()
@@ -131,7 +148,7 @@ func (s *Store) Open(site, report string) (*os.File, fs.FileInfo, error) {
 	}
 	defer root.Close()
 
-	f, err := root.Open(site + "/" + report + ".html")
+	f, err := root.Open(site + "/" + report + format)
 	if err != nil {
 		return nil, nil, ErrNotFound
 	}

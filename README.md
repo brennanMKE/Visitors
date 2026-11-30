@@ -23,7 +23,7 @@ generate-reports.sh ──► /var/lib/visitors/goaccess/<site>/   GoAccess pers
         │
         ▼
 /var/lib/visitors/reports/<site>/latest.html                 all history
-/var/lib/visitors/reports/<site>/2026-W48.html               one ISO week
+/var/lib/visitors/reports/<site>/2026-W48.html               one ISO week (+ .json beside each page)
         │
         ▼
 visitors (127.0.0.1:$PORT) ◄── Apache logs.sstools.co ◄── browser, signed in at accounts.sstools.co
@@ -48,7 +48,7 @@ set `WEEK=2026-W47`.
 - **Fails closed.** Until the provider has been reached, every protected route
   answers 503.
 - **Reports are sandboxed.** They're served with `Content-Security-Policy:
-  sandbox allow-scripts` and no network access. Their inline scripts run in an
+  sandbox allow-scripts allow-downloads` and no network access. Their inline scripts run in an
   opaque origin, so they can't use this site's cookies or API. GoAccess's
   saved display preferences don't persist as a result (it handles the missing
   `localStorage`). The policy allows `'unsafe-eval'` because GoAccess compiles
@@ -56,6 +56,11 @@ set `WEEK=2026-W47`.
   never leaves its loading screen ("No authentication provided."). Eval adds
   little here: the script already runs inline, in an opaque origin, under
   `default-src 'none'`, so it can neither read this site nor reach the network.
+  `allow-downloads` lets the report's "Export as JSON" save its `data:` URL.
+  The iframe's `sandbox` attribute carries the same two flags.
+  Safari still refuses that export inside the app's frame (`frame-src`), so each
+  report also has a server-written `<report>.json` that the header's "Download
+  JSON" serves as an attachment.
 - **Only expected names are served.** A site must be hostname-shaped and a
   report must be `latest` or `YYYY-Www`. Files are opened through `os.Root`,
   so no path or symlink can reach outside `REPORTS_DIR`.

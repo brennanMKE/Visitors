@@ -10,6 +10,7 @@ export interface Report {
   name: string; // "latest" or an ISO week, "2026-W48"
   modified: string;
   size: number;
+  json: boolean; // GoAccess also wrote <name>.json
 }
 
 export interface Site {
@@ -30,8 +31,8 @@ async function getJSON<T>(path: string): Promise<T> {
 export const fetchMe = () => getJSON<Me>('/api/me');
 export const fetchSites = () => getJSON<{ sites: Site[] }>('/api/sites').then((r) => r.sites);
 
-export function reportURL(site: string, report: string): string {
-  return `/reports/${encodeURIComponent(site)}/${encodeURIComponent(report)}.html`;
+export function reportURL(site: string, report: string, format: 'html' | 'json' = 'html'): string {
+  return `/reports/${encodeURIComponent(site)}/${encodeURIComponent(report)}.${format}`;
 }
 
 /** Sends the browser to sign in, returning here afterwards. */
