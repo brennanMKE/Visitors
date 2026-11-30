@@ -134,6 +134,10 @@ func TestReportIsSandboxed(t *testing.T) {
 	if !strings.HasPrefix(csp, "sandbox allow-scripts;") || strings.Contains(csp, "allow-same-origin") {
 		t.Fatalf("report CSP = %q", csp)
 	}
+	// GoAccess's templates (Hogan) need eval; nothing may be fetched.
+	if !strings.Contains(csp, "'unsafe-eval'") || !strings.Contains(csp, "default-src 'none'") {
+		t.Fatalf("report CSP = %q", csp)
+	}
 	if !strings.Contains(w.Body.String(), "report") {
 		t.Fatalf("body = %q", w.Body.String())
 	}

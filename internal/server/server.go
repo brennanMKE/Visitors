@@ -22,7 +22,12 @@ const appCSP = "default-src 'self'; frame-src 'self'; frame-ancestors 'none'; ob
 // `sandbox allow-scripts` runs them in an opaque origin, so script in a report
 // cannot read this site's cookies or call its API even if a crafted log line
 // ever got through GoAccess's escaping. Nothing may be fetched from anywhere.
-const reportCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'"
+//
+// 'unsafe-eval' is required: GoAccess compiles its panel templates with Hogan,
+// which uses new Function, and without it the report never leaves its loading
+// screen ("No authentication provided."). The sandbox and default-src 'none'
+// still contain it.
+const reportCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'"
 
 // Server wires the routes.
 type Server struct {

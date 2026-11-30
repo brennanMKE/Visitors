@@ -17,7 +17,7 @@ account can see them: the owner, who signs in through the Portiko provider at
 
 ```
 /var/log/httpd/sites/<site>/access_log*        Apache, one folder per site (vhostlog format)
-        │  Monday 01:00 UTC: visitors-reports.timer
+        │  Saturday 04:00 Pacific: visitors-reports.timer
         ▼
 generate-reports.sh ──► /var/lib/visitors/goaccess/<site>/   GoAccess persistent DB (all-time)
         │
@@ -51,7 +51,11 @@ set `WEEK=2026-W47`.
   sandbox allow-scripts` and no network access. Their inline scripts run in an
   opaque origin, so they can't use this site's cookies or API. GoAccess's
   saved display preferences don't persist as a result (it handles the missing
-  `localStorage`).
+  `localStorage`). The policy allows `'unsafe-eval'` because GoAccess compiles
+  its panel templates with Hogan, which uses `new Function`; without it a report
+  never leaves its loading screen ("No authentication provided."). Eval adds
+  little here: the script already runs inline, in an opaque origin, under
+  `default-src 'none'`, so it can neither read this site nor reach the network.
 - **Only expected names are served.** A site must be hostname-shaped and a
   report must be `latest` or `YYYY-Www`. Files are opened through `os.Root`,
   so no path or symlink can reach outside `REPORTS_DIR`.
@@ -107,7 +111,8 @@ Build on the Mac and deploy only the binary. photon has no Go or Node.
    `127.0.0.1:$PORT`, sets `X-Forwarded-Proto https` and uses the
    `sstools.co-wildcard` certificate.
 6. Install GoAccess 1.5 or later. Amazon Linux 2023 doesn't package it, so build
-   a static arm64 binary off-box.
+   a static arm64 binary off-box: `scripts/build-goaccess.sh` (zig, musl) writes
+   `bin/goaccess-linux-arm64`; install it as `/usr/local/bin/goaccess`.
 
 ## Local development
 

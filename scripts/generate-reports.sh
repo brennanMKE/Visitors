@@ -14,8 +14,8 @@
 #                    database, which outlives logrotate's 14-day window
 #
 # A week is fed to the database once; re-running the same week rebuilds its
-# report but does not count it twice. Run it after the week ends, e.g. Monday
-# 01:00 UTC. Logs need 8+ days of retention (photon keeps 14).
+# report but does not count it twice. Run it after the week ends; photon runs
+# it Saturday 04:00 Pacific, which needs 13+ days of retention (photon keeps 14).
 #
 # Environment:
 #   WEEK=2026-W47       report that week instead of the last one
