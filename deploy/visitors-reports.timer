@@ -3,7 +3,7 @@ Description=Weekly GoAccess reports for Visitors
 
 [Timer]
 # Saturday 04:00 Pacific: the last complete ISO week (Mon–Sun, ending six days
-# earlier). Its oldest day is then 12 days old; photon keeps 14 days of logs.
+# earlier). Its oldest day is then 12 days old; photon keeps 21 days of logs.
 OnCalendar=Sat *-*-* 04:00:00 America/Los_Angeles
 Persistent=true
 RandomizedDelaySec=10m
