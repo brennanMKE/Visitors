@@ -1,0 +1,33 @@
+# OS
+.DS_Store
+._*
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Go
+/bin/
+*.test
+*.out
+go.work
+go.work.sum
+
+# Node / Vite. web/dist is embedded; .gitkeep keeps a clean checkout buildable.
+node_modules/
+.vite/
+web/dist/*
+!web/dist/.gitkeep
+
+# Local data
+/tmp/
+
+# Editors and agents
+.idea/
+.vscode/
+*.swp
+/.claude/settings.local.json
+/.claude/worktrees/

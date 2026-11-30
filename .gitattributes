@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.sh text eol=lf
+go.sum linguist-generated=true
+web/package-lock.json linguist-generated=true -diff
+*.png binary
+*.ico binary

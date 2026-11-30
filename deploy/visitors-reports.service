@@ -1,0 +1,12 @@
+[Unit]
+Description=Visitors: write last week's GoAccess reports
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# Root reads /var/log/httpd (0700); the output is made readable by group visitors.
+ExecStart=/opt/visitors/current/generate-reports.sh /var/log/httpd/sites /var/lib/visitors/reports /var/lib/visitors/goaccess
+ExecStartPost=/bin/chgrp -R visitors /var/lib/visitors/reports
+ExecStartPost=/bin/chmod -R g+rX,o-rwx /var/lib/visitors/reports
+Nice=10
+IOSchedulingClass=idle

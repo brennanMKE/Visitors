@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly GoAccess reports for Visitors
+
+[Timer]
+# Monday 01:00 UTC: the ISO week that just ended. Logs are kept 14 days.
+OnCalendar=Mon *-*-* 01:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

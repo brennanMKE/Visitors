@@ -1,0 +1,32 @@
+[Unit]
+Description=Visitors: weekly GoAccess reports behind Portiko sign-in (logs.sstools.co)
+Documentation=https://github.com/brennanMKE/Visitors
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=visitors
+Group=visitors
+# PORT comes from a drop-in (photon: /etc/photon/ports.conf via 50-port.conf).
+EnvironmentFile=/etc/visitors/config.env
+# `current` is a symlink into releases/: a deploy is a symlink flip plus a restart.
+ExecStart=/opt/visitors/current/visitors
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+# ProtectSystem=strict leaves /var/lib/visitors/reports read-only; the generator owns writes.
+
+[Install]
+WantedBy=multi-user.target
