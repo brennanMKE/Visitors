@@ -16,8 +16,11 @@ import (
 	"github.com/brennanMKE/Visitors/internal/reports"
 )
 
-// The SPA loads only its own files and frames only report pages.
-const appCSP = "default-src 'self'; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+// The SPA loads only its own files and frames only report pages. frame-src
+// also allows data: because GoAccess's "Export as JSON" points its frame at a
+// data: URL to download it (Safari checks that against frame-src). A data:
+// document is opaque-origin and inherits the report frame's sandbox.
+const appCSP = "default-src 'self'; frame-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 
 // GoAccess reports are self-contained pages with inline scripts and styles.
 // `sandbox allow-scripts` runs them in an opaque origin, so script in a report
@@ -101,9 +104,8 @@ func (s *Server) sites(w http.ResponseWriter, _ *http.Request) {
 }
 
 // report serves <report>.html as a sandboxed page, or <report>.json, GoAccess's
-// data export, as a download. The export is served from here because the
-// report's own "Export as JSON" navigates its frame to a data: URL, which the
-// app's frame-src (rightly) refuses.
+// data export, as a download: the header's "Download JSON", which works in
+// every browser, unlike the report's own data: URL export.
 func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	site, file := r.PathValue("site"), r.PathValue("file")
 	ext := path.Ext(file)

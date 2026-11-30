@@ -58,9 +58,11 @@ set `WEEK=2026-W47`.
   `default-src 'none'`, so it can neither read this site nor reach the network.
   `allow-downloads` lets the report's "Export as JSON" save its `data:` URL.
   The iframe's `sandbox` attribute carries the same two flags.
-  Safari still refuses that export inside the app's frame (`frame-src`), so each
-  report also has a server-written `<report>.json` that the header's "Download
-  JSON" serves as an attachment.
+  That export points the report frame at a `data:` URL, which Safari checks
+  against the app's `frame-src`, so `frame-src` also allows `data:` (such a
+  document is opaque-origin and keeps the frame's sandbox). Each report also
+  has a server-written `<report>.json`, served as an attachment by the header's
+  "Download JSON".
 - **Only expected names are served.** A site must be hostname-shaped and a
   report must be `latest` or `YYYY-Www`. Files are opened through `os.Root`,
   so no path or symlink can reach outside `REPORTS_DIR`.

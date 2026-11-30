@@ -137,13 +137,19 @@
 </div>
 
 <style>
+  /* Pinned to the viewport so the outer page can never scroll: only the
+     report frame scrolls. A report's scrollIntoView can otherwise nudge the
+     page up under the browser's toolbar. */
   .shell {
+    position: fixed;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    height: 100%;
+    overflow: hidden;
   }
 
   header {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 0.6rem 1.25rem;
@@ -179,7 +185,9 @@
   }
 
   iframe {
+    display: block;
     flex: 1;
+    min-height: 0;
     width: 100%;
     border: 0;
     background: #fff;
@@ -198,6 +206,7 @@
   }
 
   .notice {
+    overflow-y: auto;
     padding: 2rem 1.25rem;
   }
 
