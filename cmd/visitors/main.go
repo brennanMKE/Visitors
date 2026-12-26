@@ -6,11 +6,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/brennanMKE/Visitors/internal/access"
 	"github.com/brennanMKE/Visitors/internal/auth"
 	"github.com/brennanMKE/Visitors/internal/config"
 	"github.com/brennanMKE/Visitors/internal/reports"
@@ -39,6 +42,13 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	var acc *access.Store
+	if cfg.StateDir != "" {
+		if acc, err = access.Open(filepath.Join(cfg.StateDir, "access.json")); err != nil {
+			return err
+		}
+	}
+
 	a := auth.New(cfg, log)
 	a.Start(ctx)
 
@@ -47,9 +57,15 @@ func run(log *slog.Logger) error {
 		Handler: (&server.Server{
 			Guard:    a,
 			OwnerSub: cfg.OwnerSub,
-			Reports:  reports.New(cfg.ReportsDir),
-			Web:      web.Dist(),
-			Log:      log,
+			Access:   acc,
+			BaseURL:  cfg.BaseURL,
+			IssuerHost: func() string {
+				u, _ := url.Parse(cfg.Issuer) // validated by config
+				return u.Host
+			}(),
+			Reports: reports.New(cfg.ReportsDir),
+			Web:     web.Dist(),
+			Log:     log,
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,

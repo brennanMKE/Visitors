@@ -24,6 +24,9 @@ func TestListSortsAndFilters(t *testing.T) {
 	write(t, filepath.Join(dir, "b.sstools.co", "notes.html"))    // not a report name
 	write(t, filepath.Join(dir, "b.sstools.co", "2026-W49.json")) // JSON without a page: not listed
 	write(t, filepath.Join(dir, "b.sstools.co", "2026-W48.json"))
+	write(t, filepath.Join(dir, "b.sstools.co", "2026-W48-ai.html"))
+	write(t, filepath.Join(dir, "b.sstools.co", "latest-ai.html"))
+	write(t, filepath.Join(dir, "b.sstools.co", "latest-bots.html")) // not a report name
 	write(t, filepath.Join(dir, "a.sstools.co", "latest.html"))
 	write(t, filepath.Join(dir, "Not_A_Host", "latest.html"))
 	if err := os.MkdirAll(filepath.Join(dir, "empty.sstools.co"), 0o755); err != nil {
@@ -41,7 +44,7 @@ func TestListSortsAndFilters(t *testing.T) {
 	for _, r := range sites[1].Reports {
 		got = append(got, r.Name)
 	}
-	want := []string{"latest", "2026-W48", "2026-W47"}
+	want := []string{"latest", "2026-W48", "2026-W47", "latest-ai", "2026-W48-ai"}
 	if len(got) != len(want) {
 		t.Fatalf("reports = %v, want %v", got, want)
 	}

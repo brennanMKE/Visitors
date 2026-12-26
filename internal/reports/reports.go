@@ -24,7 +24,7 @@ const LatestName = "latest"
 
 var (
 	siteRE   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
-	reportRE = regexp.MustCompile(`^(latest|[0-9]{4}-W[0-9]{2})$`)
+	reportRE = regexp.MustCompile(`^(latest|[0-9]{4}-W[0-9]{2})(-ai)?$`)
 )
 
 // ErrNotFound is returned for any name that is malformed or does not exist;
@@ -34,7 +34,12 @@ var ErrNotFound = errors.New("report not found")
 // ValidSite reports whether s is a hostname-shaped folder name.
 func ValidSite(s string) bool { return len(s) <= 253 && siteRE.MatchString(s) }
 
-// ValidReport reports whether s is "latest" or an ISO week like "2026-W48".
+// AISuffix marks the AI-agent half of a report: "2026-W48-ai", "latest-ai".
+// The plain name is the people half. See scripts/generate-reports.sh.
+const AISuffix = "-ai"
+
+// ValidReport reports whether s is "latest" or an ISO week like "2026-W48",
+// optionally followed by AISuffix.
 func ValidReport(s string) bool { return reportRE.MatchString(s) }
 
 // Report is one HTML file.
@@ -46,7 +51,8 @@ type Report struct {
 	JSON bool `json:"json"`
 }
 
-// Site is one folder and its reports: latest first, then newest week first.
+// Site is one folder and its reports: people reports (latest, then newest week
+// first), then the same for AI agents.
 type Site struct {
 	Name    string   `json:"name"`
 	Reports []Report `json:"reports"`
@@ -121,8 +127,13 @@ func listSite(root *os.Root, site string) ([]Report, error) {
 	for i := range reps {
 		reps[i].JSON = hasJSON[reps[i].Name]
 	}
+	// People before AI; within each, latest first, then newest week first.
 	sort.Slice(reps, func(i, j int) bool {
-		a, b := reps[i].Name, reps[j].Name
+		a, aAI := strings.CutSuffix(reps[i].Name, AISuffix)
+		b, bAI := strings.CutSuffix(reps[j].Name, AISuffix)
+		if aAI != bAI {
+			return !aAI
+		}
 		if a == LatestName || b == LatestName {
 			return a == LatestName && b != LatestName
 		}

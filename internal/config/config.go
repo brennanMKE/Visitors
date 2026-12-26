@@ -30,10 +30,15 @@ type Config struct {
 	ClientSecret string // PORTIKO_CLIENT_SECRET
 	CookieKey    []byte // PORTIKO_CRYPTO_KEY, 64 hex characters
 
-	// OwnerSub is the one Portiko subject allowed to read reports. Signed in
-	// is not authorized: until this is set, nobody sees a report, and a signed-in
-	// visitor is shown their own subject so it can be copied here.
+	// OwnerSub is the admin: the Portiko subject that reads every report and
+	// invites readers. Signed in is not authorized: until this is set, nobody
+	// sees a report, and a signed-in visitor is shown their own subject so it
+	// can be copied here.
 	OwnerSub string // OWNER_SUB
+
+	// StateDir holds access.json: readers, their grants and pending invites.
+	// Unset, Visitors is admin-only and invites are off.
+	StateDir string // STATE_DIR
 
 	// Insecure allows an http:// issuer and drops the Secure cookie flag.
 	// Local development only.
@@ -52,6 +57,7 @@ func FromEnv() (*Config, error) {
 		ClientSecret: get("PORTIKO_CLIENT_SECRET"),
 		BaseURL:      strings.TrimRight(get("BASE_URL"), "/"),
 		OwnerSub:     get("OWNER_SUB"),
+		StateDir:     get("STATE_DIR"),
 		Insecure:     get("INSECURE") == "1",
 	}
 	if c.Addr == "" {
@@ -111,6 +117,6 @@ func (c *Config) String() string {
 		}
 		return "<unset>"
 	}
-	return fmt.Sprintf("base_url=%s addr=%s reports_dir=%s issuer=%s client_id=%s client_secret=%s cookie_key=%s owner_sub=%s insecure=%t",
-		c.BaseURL, c.Addr, c.ReportsDir, c.Issuer, c.ClientID, set(c.ClientSecret != ""), set(len(c.CookieKey) > 0), set(c.OwnerSub != ""), c.Insecure)
+	return fmt.Sprintf("base_url=%s addr=%s reports_dir=%s issuer=%s client_id=%s client_secret=%s cookie_key=%s owner_sub=%s state_dir=%s insecure=%t",
+		c.BaseURL, c.Addr, c.ReportsDir, c.Issuer, c.ClientID, set(c.ClientSecret != ""), set(len(c.CookieKey) > 0), set(c.OwnerSub != ""), c.StateDir, c.Insecure)
 }

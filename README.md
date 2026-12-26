@@ -24,6 +24,7 @@ generate-reports.sh ──► /var/lib/visitors/goaccess/<site>/   GoAccess pers
         ▼
 /var/lib/visitors/reports/<site>/latest.html                 all history
 /var/lib/visitors/reports/<site>/2026-W48.html               one ISO week (+ .json beside each page)
+/var/lib/visitors/reports/<site>/2026-W48-ai.html            the same week's AI-agent traffic
         │
         ▼
 visitors (127.0.0.1:$PORT) ◄── Apache logs.sstools.co ◄── browser, signed in at accounts.sstools.co
@@ -37,14 +38,43 @@ dropped before counting; the default drops calendar polling of `/sf/ical`.
 GoAccess's `--ignore-crawlers` filters known bots. To report a specific week,
 set `WEEK=2026-W47`.
 
+**People and AI agents.** Each site's week is split in two before GoAccess
+sees it. A line is AI traffic if its User-Agent contains a token from
+`scripts/ai-agents.list` (coding agents such as `claude-code`, assistants
+fetching for someone such as `ChatGPT-User`, and AI crawlers such as `GPTBot`),
+or if its path is an MCP endpoint (`AI_PATHS`, default `/mcp` and `/admin/mcp`).
+Everything else is the People report, which still drops GoAccess's known
+crawlers. AI traffic gets its own reports, `<week>-ai` and `latest-ai`, with
+their own all-time database, and only once a site has some. Its Browsers panel
+names each agent, because the same list is GoAccess's `--browsers-file`. To
+classify a new agent, add a line to the list; it applies from the next run.
+
 ## Access rules
 
 - **Every route needs sign-in** except `/healthz` and `/auth/*`. That includes
   the SPA and its assets.
-- **Signed in isn't enough.** Reports and `/api/sites` also require the visitor
-  to be `OWNER_SUB`. While `OWNER_SUB` is unset nobody sees a report, and the
-  SPA shows the signed-in visitor their subject so it can be pasted into the
-  config.
+- **Signed in isn't enough.** Three roles:
+  - **Admin** (`OWNER_SUB`) reads every report and manages access (`#/admin`).
+    While `OWNER_SUB` is unset nobody sees a report, and the SPA shows the
+    signed-in visitor their subject so it can be pasted into the config.
+  - **Reader**: someone who accepted an invite. Reads exactly the reports
+    granted to them (zero or more, each one `<site>/<report>`, e.g.
+    `sstools.co/2026-W48`); `/api/sites` lists only those. The admin can
+    change or remove a reader's grants at any time.
+  - **Anyone else** signed in gets 403 for every report.
+- **Invites.** The admin picks reports and gets a link,
+  `$BASE_URL/invite/<token>`, shown once: only the token's SHA-256 is stored.
+  It works once, for 14 days, and can be revoked. The invitee signs in (they
+  need an account at the provider, whose sign-up needs a registration code the
+  admin sends separately) and accepts; a second invite to the same account adds
+  to their grants. The admin can't accept an invite, so their click can't use
+  up someone else's link. The weekly generator blanks `/invite/<token>` in the
+  logs it feeds GoAccess, since reports can be shared.
+- **State.** Readers and invites live in `$STATE_DIR/access.json`
+  (`/var/lib/visitors/state`, created by systemd's `StateDirectory=`),
+  rewritten atomically. With `STATE_DIR` unset, Visitors is admin-only.
+- **Changes are same-origin.** Every POST, PUT and DELETE goes through the
+  same `Origin` / `Sec-Fetch-Site` check as sign-out.
 - **Fails closed.** Until the provider has been reached, every protected route
   answers 503.
 - **Reports are sandboxed.** They're served with `Content-Security-Policy:
@@ -81,7 +111,8 @@ See `deploy/config.env.example`.
 | `PORTIKO_ISSUER` | `https://accounts.sstools.co` |
 | `PORTIKO_CLIENT_ID` / `PORTIKO_CLIENT_SECRET` | The client registered at the provider |
 | `PORTIKO_CRYPTO_KEY` | 64 hex characters (`openssl rand -hex 32`) |
-| `OWNER_SUB` | The one subject allowed to read reports |
+| `OWNER_SUB` | The admin: reads every report and invites readers |
+| `STATE_DIR` | Folder for `access.json` (readers, grants, invites). The unit sets `/var/lib/visitors/state`; unset means admin-only |
 | `PORT` or `ADDR` | Listen on `127.0.0.1:$PORT`, or a full address |
 | `INSECURE=1` | Local development only: allows http URLs |
 

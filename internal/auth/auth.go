@@ -1,5 +1,6 @@
-// Package auth signs the owner in through Portiko (accounts.sstools.co) and
-// decides who may read reports.
+// Package auth signs visitors in through Portiko (accounts.sstools.co). Who
+// may read which report is decided by package server (roles) and package
+// access (readers and their grants).
 //
 // Two rules shape it:
 //
@@ -7,7 +8,7 @@
 //     answers 503; nothing is ever served to an unauthenticated visitor because
 //     sign-in happens to be unavailable.
 //  2. Signed in is not authorized. Portiko says who someone is; only OWNER_SUB
-//     says whose reports these are. Any other account gets 403.
+//     (the admin) and the readers the admin invited may read reports.
 package auth
 
 import (
@@ -176,18 +177,6 @@ func SameOrigin(baseURL string, next http.Handler) http.Handler {
 			}
 		} else if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// Owner runs next only for the configured owner. Unset OWNER_SUB admits nobody.
-func Owner(g Guard, ownerSub string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, ok := g.Identity(r)
-		if !ok || ownerSub == "" || id.Subject != ownerSub {
-			WriteJSON(w, http.StatusForbidden, map[string]string{"error": "not authorized"})
 			return
 		}
 		next.ServeHTTP(w, r)

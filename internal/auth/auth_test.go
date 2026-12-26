@@ -61,27 +61,3 @@ func TestSameOrigin(t *testing.T) {
 		}
 	}
 }
-
-func TestOwner(t *testing.T) {
-	g := stub("alice")
-	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	for _, c := range []struct {
-		owner string
-		want  int
-	}{{"alice", 200}, {"bob", 403}, {"", 403}} {
-		w := httptest.NewRecorder()
-		Owner(g, c.owner, ok).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
-		if w.Code != c.want {
-			t.Errorf("owner=%q = %d, want %d", c.owner, w.Code, c.want)
-		}
-	}
-}
-
-type stub string
-
-func (s stub) Page(h http.Handler) http.Handler { return h }
-func (s stub) API(h http.Handler) http.Handler  { return h }
-func (s stub) Routes(*http.ServeMux)            {}
-func (s stub) Identity(*http.Request) (Identity, bool) {
-	return Identity{Subject: string(s)}, true
-}

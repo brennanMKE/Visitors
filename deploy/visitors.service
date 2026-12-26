@@ -10,6 +10,12 @@ User=visitors
 Group=visitors
 # PORT comes from a drop-in (photon: /etc/photon/ports.conf via 50-port.conf).
 EnvironmentFile=/etc/visitors/config.env
+# Readers, grants and invites (access.json). systemd creates the folder, owned
+# by visitors, and keeps it writable under ProtectSystem=strict. config.env may
+# override STATE_DIR; empty turns invites off.
+StateDirectory=visitors/state
+StateDirectoryMode=0700
+Environment=STATE_DIR=/var/lib/visitors/state
 # `current` is a symlink into releases/: a deploy is a symlink flip plus a restart.
 ExecStart=/opt/visitors/current/visitors
 Restart=on-failure
@@ -27,6 +33,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
 LockPersonality=true
 # ProtectSystem=strict leaves /var/lib/visitors/reports read-only; the generator owns writes.
+# The one writable path is the StateDirectory above.
 
 [Install]
 WantedBy=multi-user.target

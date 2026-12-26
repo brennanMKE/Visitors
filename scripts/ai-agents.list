@@ -1,0 +1,61 @@
+# AI agents and crawlers for generate-reports.sh.
+#
+# One user-agent token per line, a TAB, then its category. A request whose
+# User-Agent contains a token (case-sensitive, like GoAccess) is AI traffic:
+# it leaves the People report and goes to the AI agents report. The same
+# file is GoAccess's --browsers-file for that report, so its Browsers panel
+# breaks AI traffic down by these names. Requests to MCP endpoints
+# (AI_PATHS in the script) are AI traffic whatever their User-Agent.
+#
+# Categories:
+#   AI Agents       tools acting for a person right now (coding agents, MCP
+#                   clients, assistants fetching a page someone asked about)
+#   AI Crawlers     training and AI-search crawlers
+#
+# Earlier lines win, so keep specific tokens above general ones.
+
+# Agents acting for a person
+claude-code	AI Agents
+Claude-User	AI Agents
+ChatGPT-User	AI Agents
+ChatGPT Agent	AI Agents
+Perplexity-User	AI Agents
+MistralAI-User	AI Agents
+DuckAssistBot	AI Agents
+codex_cli_rs	AI Agents
+Cursor/	AI Agents
+Windsurf	AI Agents
+Cline/	AI Agents
+goose/	AI Agents
+mcp-remote	AI Agents
+modelcontextprotocol	AI Agents
+
+# Training and AI-search crawlers
+Claude-SearchBot	AI Crawlers
+ClaudeBot	AI Crawlers
+anthropic-ai	AI Crawlers
+OAI-SearchBot	AI Crawlers
+GPTBot	AI Crawlers
+PerplexityBot	AI Crawlers
+Google-CloudVertexBot	AI Crawlers
+Cloudflare-AI-Search	AI Crawlers
+meta-externalagent	AI Crawlers
+meta-externalfetcher	AI Crawlers
+meta-webindexer	AI Crawlers
+FacebookBot	AI Crawlers
+Bytespider	AI Crawlers
+CCBot	AI Crawlers
+cohere-ai	AI Crawlers
+cohere-training-data-crawler	AI Crawlers
+AI2Bot	AI Crawlers
+Diffbot	AI Crawlers
+YouBot	AI Crawlers
+Timpibot	AI Crawlers
+ImagesiftBot	AI Crawlers
+PanguBot	AI Crawlers
+Kangaroo Bot	AI Crawlers
+ZipchatBot	AI Crawlers
+Cotoyogi	AI Crawlers
+Anomura	AI Crawlers
+bigsur.ai	AI Crawlers
+slopsearch	AI Crawlers

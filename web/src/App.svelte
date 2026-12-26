@@ -1,7 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { fetchMe, fetchSites, reportURL, signIn, SignedOut, type Me, type Site } from './lib/api';
-  import { hashFor, parseHash, reportLabel, type Route } from './lib/route';
+  import {
+    acceptInvite,
+    fetchMe,
+    fetchSites,
+    inviteToken,
+    reportURL,
+    signIn,
+    SignedOut,
+    type Me,
+    type Site,
+  } from './lib/api';
+  import AdminPanel from './lib/AdminPanel.svelte';
+  import { adminHash, hashFor, isAIReport, parseHash, periodLabel, reportLabel, type Route } from './lib/route';
   import SitePicker from './lib/SitePicker.svelte';
   import { loadPins, savePins } from './lib/sites';
 
@@ -13,6 +24,15 @@
   let copied = $state(false);
   let pins = $state<Set<string>>(loadPins());
 
+  // An invite link, /invite/<token>: the SPA is served there and redeems it.
+  let token = $state(inviteToken(location.pathname));
+  let accepting = $state(false);
+  let inviteError = $state('');
+
+  const isAdmin = $derived(me?.role === 'admin');
+  const canRead = $derived(me?.role === 'admin' || me?.role === 'reader');
+  const showAdmin = $derived(isAdmin && !!me?.invites && !!route.admin);
+
   // No site in the URL: the first pinned one, else the first alphabetically.
   const fallback = $derived(
     sites.filter((s) => pins.has(s.name)).sort((a, b) => a.name.localeCompare(b.name))[0] ?? sites[0],
@@ -20,12 +40,26 @@
   const site = $derived(sites.find((s) => s.name === route.site) ?? fallback);
   const report = $derived(site?.reports.find((r) => r.name === route.report) ?? site?.reports[0]);
 
+  // The report menu in two sections, People then AI agents (only if the site has any).
+  const reportGroups = $derived(
+    [
+      { label: 'People', reports: site?.reports.filter((r) => !isAIReport(r.name)) ?? [] },
+      { label: 'AI agents', reports: site?.reports.filter((r) => isAIReport(r.name)) ?? [] },
+    ].filter((g) => g.reports.length),
+  );
+  // The same period on the other side, for the People / AI agents switch.
+  const counterpart = $derived.by(() => {
+    if (!site || !report) return undefined;
+    const other = isAIReport(report.name) ? report.name.replace(/-ai$/, '') : `${report.name}-ai`;
+    return site.reports.find((r) => r.name === other);
+  });
+
   async function load() {
     loading = true;
     error = '';
     try {
       me = await fetchMe();
-      if (me.owner) sites = await fetchSites();
+      sites = me.role === 'admin' || me.role === 'reader' ? await fetchSites() : [];
     } catch (e) {
       if (e instanceof SignedOut) return signIn();
       error = e instanceof Error ? e.message : String(e);
@@ -40,6 +74,27 @@
     load();
     return () => removeEventListener('hashchange', onHash);
   });
+
+  function leaveInvite() {
+    token = undefined;
+    history.replaceState(null, '', '/');
+  }
+
+  async function accept() {
+    if (!token) return;
+    accepting = true;
+    inviteError = '';
+    try {
+      await acceptInvite(token);
+      leaveInvite();
+      await load();
+    } catch (e) {
+      if (e instanceof SignedOut) return signIn();
+      inviteError = e instanceof Error ? e.message : String(e);
+    } finally {
+      accepting = false;
+    }
+  }
 
   async function copySub() {
     if (!me) return;
@@ -61,8 +116,8 @@
 
 <div class="shell">
   <header>
-    <h1>Visitors</h1>
-    {#if site && report}
+    <h1><a href="#/" class="home">Visitors</a></h1>
+    {#if !token && !showAdmin && canRead && site && report}
       <div class="pickers">
         <SitePicker
           {sites}
@@ -76,10 +131,19 @@
           value={report.name}
           onchange={(e) => (location.hash = hashFor(site.name, e.currentTarget.value))}
         >
-          {#each site.reports as r (r.name)}
-            <option value={r.name}>{reportLabel(r.name)}</option>
+          {#each reportGroups as g (g.label)}
+            <optgroup label={g.label}>
+              {#each g.reports as r (r.name)}
+                <option value={r.name}>{periodLabel(r.name)}</option>
+              {/each}
+            </optgroup>
           {/each}
         </select>
+        {#if counterpart}
+          <a class="kind" href={hashFor(site.name, counterpart.name)}>
+            {isAIReport(report.name) ? 'People' : 'AI agents'}
+          </a>
+        {/if}
         <span class="muted meta">Updated {fmtDate(report.modified)}</span>
         <a class="muted meta" href={reportURL(site.name, report.name)} target="_blank" rel="noopener">Open full page</a>
         {#if report.json}
@@ -89,6 +153,13 @@
     {/if}
     {#if me}
       <div class="who">
+        {#if isAdmin && me.invites && !token}
+          {#if showAdmin}
+            <a href={site ? hashFor(site.name) : '#/'}>Reports</a>
+          {:else}
+            <a href={adminHash}>Access</a>
+          {/if}
+        {/if}
         <span class="meta">{me.name || me.email || 'Signed in'}</span>
         <form method="post" action="/auth/logout">
           <button type="submit" class="link">Sign out</button>
@@ -104,7 +175,26 @@
       <p>Something went wrong: <code>{error}</code></p>
       <button onclick={load}>Try again</button>
     </div>
-  {:else if me && !me.owner}
+  {:else if me && token}
+    <div class="notice card">
+      {#if isAdmin}
+        <h2>This invite is for someone else</h2>
+        <p>You're the admin and can already read every report. Send this link to the person it was made for.</p>
+        <p><button onclick={leaveInvite}>Go to reports</button></p>
+      {:else}
+        <h2>You've been invited</h2>
+        <p>
+          Accept to add the reports this invite shares to
+          <strong>{me.email || me.name || 'this account'}</strong>.
+        </p>
+        {#if inviteError}<p class="error" role="alert">{inviteError}</p>{/if}
+        <p class="buttons">
+          <button class="primary" disabled={accepting} onclick={accept}>{accepting ? 'Accepting…' : 'Accept invite'}</button>
+          {#if canRead}<button onclick={leaveInvite}>Not now</button>{/if}
+        </p>
+      {/if}
+    </div>
+  {:else if me && !canRead}
     <div class="notice card">
       {#if !me.ownerConfigured}
         <h2>Finish setup</h2>
@@ -115,24 +205,32 @@
         <p class="sub"><code>{me.sub}</code> <button onclick={copySub}>{copied ? 'Copied' : 'Copy'}</button></p>
         {#if me.email}<p class="muted">Signed in as {me.email}.</p>{/if}
       {:else}
-        <h2>Not authorized</h2>
-        <p>This account can't view reports.</p>
+        <h2>No access</h2>
+        <p>
+          This account can't view any reports. If you were sent an invite link, open it while signed in as
+          {me.email || 'this account'}.
+        </p>
       {/if}
     </div>
+  {:else if showAdmin}
+    <AdminPanel {sites} issuerHost={me?.issuerHost ?? 'the sign-in provider'} />
   {:else if sites.length === 0}
     <div class="notice card">
-      <h2>No reports yet</h2>
-      <p>Reports appear here after the weekly GoAccess run writes them to the reports folder.</p>
+      {#if isAdmin}
+        <h2>No reports yet</h2>
+        <p>Reports appear here after the weekly GoAccess run writes them to the reports folder.</p>
+      {:else}
+        <h2>Nothing shared with you yet</h2>
+        <p>The admin hasn't given this account any reports. Ask them to add some.</p>
+      {/if}
     </div>
-  {:else}
-    {#if site && report}
-      <!-- sandbox matches the server's CSP: scripts run in an opaque origin; downloads allowed for Export as JSON. -->
-      <iframe
-        title="{site.name} — {reportLabel(report.name)}"
-        src={reportURL(site.name, report.name)}
-        sandbox="allow-scripts allow-downloads"
-      ></iframe>
-    {/if}
+  {:else if site && report}
+    <!-- sandbox matches the server's CSP: scripts run in an opaque origin; downloads allowed for Export as JSON. -->
+    <iframe
+      title="{site.name} — {reportLabel(report.name)}"
+      src={reportURL(site.name, report.name)}
+      sandbox="allow-scripts allow-downloads"
+    ></iframe>
   {/if}
 </div>
 
@@ -174,6 +272,51 @@
 
   .who form {
     margin: 0;
+  }
+
+  .home {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .kind {
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .kind:hover {
+    border-color: var(--accent);
+  }
+
+  .who a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .buttons {
+    display: flex;
+    gap: 0.6rem;
+  }
+
+  .primary {
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .primary:disabled {
+    opacity: 0.6;
+  }
+
+  .error {
+    color: #c0392b;
   }
 
   .link {

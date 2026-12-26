@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
+	"github.com/brennanMKE/Visitors/internal/access"
 	"github.com/brennanMKE/Visitors/internal/auth"
 	"github.com/brennanMKE/Visitors/internal/reports"
 )
@@ -38,12 +40,27 @@ const reportCSP = "sandbox allow-scripts allow-downloads; default-src 'none'; sc
 
 // Server wires the routes.
 type Server struct {
-	Guard    auth.Guard
+	Guard auth.Guard
+	// OwnerSub is the admin: reads everything, manages readers and invites.
 	OwnerSub string
-	Reports  *reports.Store
+	// Access holds readers and invites; nil means admin-only, invites off.
+	Access  *access.Store
+	BaseURL string
+	// IssuerHost is the provider's host, shown to the admin: invitees need an account there.
+	IssuerHost string
+	Reports    *reports.Store
 	// Web is the built SPA (web/dist).
 	Web fs.FS
 	Log *slog.Logger
+	// Now is the clock; nil uses time.Now.
+	Now func() time.Time
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // Handler returns the full route table.
@@ -56,10 +73,24 @@ func (s *Server) Handler() http.Handler {
 		_, _ = io.WriteString(w, "ok\n")
 	})
 
-	mux.Handle("GET /api/me", s.Guard.API(http.HandlerFunc(s.me)))
-	mux.Handle("GET /api/sites", s.Guard.API(auth.Owner(s.Guard, s.OwnerSub, http.HandlerFunc(s.sites))))
-	mux.Handle("GET /reports/{site}/{file}", s.Guard.Page(auth.Owner(s.Guard, s.OwnerSub, http.HandlerFunc(s.report))))
+	api := func(h http.HandlerFunc) http.Handler { return s.Guard.API(h) }
+	// Changes need sign-in, the admin, and a same-origin request.
+	admin := func(h http.HandlerFunc) http.Handler { return s.Guard.API(s.adminOnly(h)) }
+	change := func(h http.Handler) http.Handler { return auth.SameOrigin(s.BaseURL, h) }
+
+	mux.Handle("GET /api/me", api(s.me))
+	mux.Handle("GET /api/sites", api(s.sites))
+	mux.Handle("GET /reports/{site}/{file}", s.Guard.Page(http.HandlerFunc(s.report)))
+
+	mux.Handle("POST /api/invites/accept", change(api(s.acceptInvite)))
+	mux.Handle("GET /api/admin/access", admin(s.adminAccess))
+	mux.Handle("POST /api/admin/invites", change(admin(s.createInvite)))
+	mux.Handle("DELETE /api/admin/invites/{id}", change(admin(s.revokeInvite)))
+	mux.Handle("PUT /api/admin/readers/{sub}", change(admin(s.setReaderReports)))
+	mux.Handle("DELETE /api/admin/readers/{sub}", change(admin(s.removeReader)))
+
 	mux.Handle("GET /api/", http.NotFoundHandler())
+	// Includes /invite/<token>: the SPA reads the token from the path.
 	mux.Handle("GET /", s.Guard.Page(http.HandlerFunc(s.app)))
 
 	return secureHeaders(mux)
@@ -75,41 +106,131 @@ func secureHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// Role is what a signed-in account may do.
+type Role string
+
+const (
+	RoleAdmin  Role = "admin"  // OWNER_SUB: every report, manages access
+	RoleReader Role = "reader" // accepted an invite: granted reports only
+	RoleNone   Role = "none"   // signed in, nothing granted
+)
+
+func (s *Server) role(sub string) Role {
+	switch {
+	case sub == "":
+		return RoleNone
+	case s.OwnerSub != "" && sub == s.OwnerSub:
+		return RoleAdmin
+	case s.Access != nil:
+		if _, ok := s.Access.Reader(sub); ok {
+			return RoleReader
+		}
+	}
+	return RoleNone
+}
+
+// canRead is the one authorization check for a report.
+func (s *Server) canRead(sub, site, report string) bool {
+	switch s.role(sub) {
+	case RoleAdmin:
+		return true
+	case RoleReader:
+		return s.Access.Can(sub, site, report)
+	}
+	return false
+}
+
+func (s *Server) subject(r *http.Request) string {
+	id, _ := s.Guard.Identity(r)
+	return id.Subject
+}
+
+func forbidden(w http.ResponseWriter) {
+	auth.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "not authorized"})
+}
+
+func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.role(s.subject(r)) != RoleAdmin {
+			forbidden(w)
+			return
+		}
+		if s.Access == nil {
+			auth.WriteJSON(w, http.StatusNotImplemented, map[string]string{"error": "invites are off: STATE_DIR is not set"})
+			return
+		}
+		next(w, r)
+	}
+}
+
 type meResponse struct {
 	auth.Identity
-	// Owner is whether this visitor may read reports.
-	Owner bool `json:"owner"`
+	Role Role `json:"role"`
 	// OwnerConfigured is false until OWNER_SUB is set; the SPA then shows the
 	// visitor their subject so it can be copied into the config.
 	OwnerConfigured bool `json:"ownerConfigured"`
+	// Invites is whether reader invites are available (STATE_DIR set).
+	Invites    bool   `json:"invites"`
+	IssuerHost string `json:"issuerHost,omitempty"`
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	id, _ := s.Guard.Identity(r)
 	auth.WriteJSON(w, http.StatusOK, meResponse{
 		Identity:        id,
-		Owner:           s.OwnerSub != "" && id.Subject == s.OwnerSub,
+		Role:            s.role(id.Subject),
 		OwnerConfigured: s.OwnerSub != "",
+		Invites:         s.Access != nil,
+		IssuerHost:      s.IssuerHost,
 	})
 }
 
-func (s *Server) sites(w http.ResponseWriter, _ *http.Request) {
+// sites lists what the visitor may read: everything for the admin, granted
+// reports for a reader (sites with none left out), 403 for anyone else.
+func (s *Server) sites(w http.ResponseWriter, r *http.Request) {
+	sub := s.subject(r)
+	role := s.role(sub)
+	if role == RoleNone {
+		forbidden(w)
+		return
+	}
 	list, err := s.Reports.List()
 	if err != nil {
 		s.Log.Error("listing reports", "err", err)
 		auth.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not list reports"})
 		return
 	}
+	if role == RoleReader {
+		list = s.filterSites(sub, list)
+	}
 	auth.WriteJSON(w, http.StatusOK, map[string]any{"sites": list})
 }
 
-// report serves <report>.html as a sandboxed page, or <report>.json, GoAccess's
-// data export, as a download: the header's "Download JSON", which works in
-// every browser, unlike the report's own data: URL export.
+func (s *Server) filterSites(sub string, list []reports.Site) []reports.Site {
+	out := []reports.Site{}
+	for _, site := range list {
+		var keep []reports.Report
+		for _, rep := range site.Reports {
+			if s.Access.Can(sub, site.Name, rep.Name) {
+				keep = append(keep, rep)
+			}
+		}
+		if len(keep) > 0 {
+			out = append(out, reports.Site{Name: site.Name, Reports: keep})
+		}
+	}
+	return out
+}
+
 func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	site, file := r.PathValue("site"), r.PathValue("file")
 	ext := path.Ext(file)
 	name := strings.TrimSuffix(file, ext)
+	if !s.canRead(s.subject(r), site, name) {
+		// The same answer whether the report exists or not.
+		http.Error(w, "not authorized", http.StatusForbidden)
+		return
+	}
 	f, info, err := s.Reports.Open(site, name, ext)
 	if err != nil {
 		http.NotFound(w, r)
